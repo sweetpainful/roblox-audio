@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audio FX Studio — Procesador en Tiempo Real</title>
+  <!-- Codificador MP3 -->
+  <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            studio: {
+              bg: '#141518',
+              panel: '#1d1f24',
+              border: '#2c2f36',
+              accent: '#3b82f6',
+              accentHover: '#2563eb',
+              muted: '#9ca3af',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #141518;
+      color: #f3f4f6;
+      font-family: 'Inter', sans-serif;
+    }
+    /* Custom Range Sliders */
+    input[type='range'] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: #2c2f36;
+      border-radius: 9999px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type='range']::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #3b82f6;
+      border: 2px solid #93c5fd;
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type='range']::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #60a5fa;
+    }
+    input[type='range']::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #3b82f6;
+      border: 2px solid #93c5fd;
+      cursor: pointer;
+    }
+    .drop-active {
+      border-color: #3b82f6 !important;
+      background-color: rgba(59, 130, 246, 0.08) !important;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-6 px-4 sm:px-6">
+  <!-- Main Container -->
+  <div class="w-full max-w-4xl space-y-4">
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-1">
+      <div>
+        <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
+          <span class="inline-block w-3 h-3 rounded-full bg-blue-500 shadow-[0_0_10px_#3b82f6]"></span>
+          Audio FX Studio
+        </h1>
+        <p class="text-xs sm:text-sm text-studio-muted">
+          Procesamiento de audio en tiempo real 100% en tu navegador (Web Audio API)
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="statusBadge" class="text-xs font-medium px-3 py-1 rounded-full bg-studio-panel border border-studio-border text-studio-muted">
+          Sin archivo
+        </span>
+      </div>
+    </header>
+
+    <!-- File Upload / Drop Zone -->
+    <section id="dropZone" class="bg-studio-panel border-2 border-dashed border-studio-border rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 transition-colors">
+      <div class="flex items-center gap-3 w-full sm:w-auto min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <p id="fileName" class="text-sm font-medium text-white truncate">Arrastra tu canción aquí o haz clic en subir</p>
+          <p id="fileMeta" class="text-xs text-studio-muted">.mp3, .wav, .ogg, .flac, .m4a</p>
+        </div>
+      </div>
+      <div class="shrink-0 w-full sm:w-auto">
+        <input type="file" id="fileInput" accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a" class="hidden" />
+        <button id="uploadBtn" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white text-sm font-medium transition shadow-lg shadow-blue-900/30">
+          Subir canción
+        </button>
+      </div>
+    </section>
+
+    <!-- Visualizer & Transport -->
+    <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 space-y-4">
+      <!-- Real-time Frequency Visualizer -->
+      <div class="w-full h-24 sm:h-28 bg-[#111216] rounded-xl border border-studio-border overflow-hidden relative">
+        <canvas id="visualizer"></canvas>
+        <div id="bypassIndicator" class="hidden absolute top-2 right-2 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300">
+          BYPASS: ORIGINAL
+        </div>
+      </div>
+
+      <!-- Seek Timeline -->
+      <div class="space-y-1.5">
+        <input type="range" id="seekSlider" min="0" max="1000" value="0" disabled />
+        <div class="flex justify-between text-xs text-studio-muted font-mono">
+          <span id="currentTime">00:00</span>
+          <span id="totalTime">00:00</span>
+        </div>
+      </div>
+
+      <!-- Controls Row -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button id="playPauseBtn" type="button" disabled class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold transition flex items-center gap-2">
+            <span id="playIcon">▶</span>
+            <span id="playLabel">Play</span>
+          </button>
+          <button id="stopBtn" type="button" disabled class="px-4 py-2.5 rounded-xl bg-[#2c2f36] hover:bg-[#383c45] disabled:opacity-40 disabled:cursor-not-allowed text-gray-200 text-sm font-medium transition">
+            Stop
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button id="bypassBtn" type="button" disabled class="px-4 py-2.5 rounded-xl bg-[#2c2f36] hover:bg-[#383c45] disabled:opacity-40 disabled:cursor-not-allowed text-gray-200 text-sm font-medium transition border border-transparent">
+            A/B: Procesado
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Presets de Diseño Sonoro -->
+    <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+        <h2 class="text-sm font-semibold text-white">Presets de Diseño Sonoro</h2>
+        <span id="activePresetLabel" class="text-xs text-studio-muted">Activo: Reset / Original</span>
+      </div>
+      <div id="presetsContainer" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2"></div>
+      <p class="text-[11px] text-studio-muted leading-snug">
+        Nota: Estos presets están pensados para diseño sonoro creativo y experimentación; no garantizan evadir sistemas de detección de copyright ni reclamaciones automáticas.
+      </p>
+    </section>
+
+    <!-- Effects Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- 1. EQ & Pitch -->
+      <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-white">Ecualizador (3 Bandas) &amp; Pitch</h2>
+        <div class="space-y-2.5" id="eqPitchControls"></div>
+      </section>
+
+      <!-- 2. Reverb & Drive -->
+      <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-white">Reverb, Haas Stereo &amp; Drive</h2>
+        <div class="space-y-2.5" id="spaceDriveControls"></div>
+      </section>
+
+      <!-- 3. LFO Low-Pass Filter -->
+      <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-white">Filtro Low-Pass con LFO</h2>
+        <div class="space-y-2.5" id="lfoControls"></div>
+      </section>
+
+      <!-- 4. Bitcrush / Lo-Fi -->
+      <section class="bg-studio-panel border border-studio-border rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-white">Bitcrush / Lo-Fi</h2>
+        <div class="space-y-2.5" id="bitcrushControls"></div>
+      </section>
+    </div>
+
+    <!-- Footer Actions -->
+    <footer class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+      <button id="resetBtn" type="button" class="px-5 py-3 rounded-xl bg-[#2c2f36] hover:bg-[#383c45] text-gray-200 text-sm font-medium transition">
+        Resetear efectos
+      </button>
+      <button id="exportBtn" type="button" disabled class="flex-1 sm:flex-none sm:min-w-[260px] px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold transition shadow-lg shadow-emerald-900/30">
+        Exportar canción completa (MP3)
+      </button>
+    </footer>
+
+    <!-- Toast / Notification Box (no alert()) -->
+    <div id="toast" class="fixed bottom-5 right-5 max-w-sm px-4 py-3 rounded-xl bg-[#1f2228] border border-studio-border text-sm text-white shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200 z-50"></div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CONFIGURACIÓN DE PARÁMETROS
+    // =========================================================================
+    const PARAM_DEFS = [
+      // EQ & Pitch
+      { id: 'lowDb', group: 'eqPitchControls', label: 'Graves (120 Hz)', min: -12, max: 12, step: 0.1, def: 0, unit: ' dB' },
+      { id: 'midDb', group: 'eqPitchControls', label: 'Medios (1 kHz)', min: -12, max: 12, step: 0.1, def: 0, unit: ' dB' },
+      { id: 'highDb', group: 'eqPitchControls', label: 'Agudos (7.5 kHz)', min: -12, max: 12, step: 0.1, def: 0, unit: ' dB' },
+      { id: 'pitchSt', group: 'eqPitchControls', label: 'Pitch / Velocidad', min: -12, max: 12, step: 0.5, def: 0, unit: ' st' },
+
+      // Space, Haas & Drive
+      { id: 'revMix', group: 'spaceDriveControls', label: 'Reverb Mix', min: 0, max: 100, step: 1, def: 20, unit: ' %' },
+      { id: 'revDecay', group: 'spaceDriveControls', label: 'Reverb Decay', min: 0.3, max: 5.0, step: 0.1, def: 1.6, unit: ' s' },
+      { id: 'haasMs', group: 'spaceDriveControls', label: 'Haas Stereo', min: -25, max: 25, step: 0.5, def: 0, unit: ' ms' },
+      { id: 'driveDb', group: 'spaceDriveControls', label: 'Drive / Saturación', min: 0, max: 18, step: 0.5, def: 0, unit: ' dB' },
+
+      // LFO Low-Pass
+      { id: 'lpfHz', group: 'lfoControls', label: 'Low-Pass Base', min: 300, max: 20000, step: 50, def: 20000, unit: ' Hz' },
+      { id: 'lfoRate', group: 'lfoControls', label: 'LFO Rate', min: 0.05, max: 4.0, step: 0.05, def: 0.4, unit: ' Hz' },
+      { id: 'lfoDepth', group: 'lfoControls', label: 'LFO Depth', min: 0, max: 100, step: 1, def: 0, unit: ' %' },
+
+      // Bitcrush / Lo-Fi
+      { id: 'bits', group: 'bitcrushControls', label: 'Bit Depth', min: 4, max: 16, step: 1, def: 16, unit: ' bit' },
+      { id: 'downsample', group: 'bitcrushControls', label: 'Downsample', min: 1, max: 12, step: 1, def: 1, unit: 'x' },
+    ];
+
+    const PRESETS = [
+      {
+        id: 'reset',
+        name: 'Reset / Original',
+        values: {
+          lowDb: 0, midDb: 0, highDb: 0, pitchSt: 0,
+          revMix: 20, revDecay: 1.6, haasMs: 0, driveDb: 0,
+          lpfHz: 20000, lfoRate: 0.4, lfoDepth: 0,
+          bits: 16, downsample: 1,
+        },
+      },
+      {
+        id: 'slowed',
+        name: 'Slowed + Reverb',
+        values: {
+          lowDb: 2.5, midDb: 0, highDb: -1.5, pitchSt: -3.5, // ~0.82x
+          revMix: 45, revDecay: 2.8, haasMs: 0, driveDb: 0,
+          lpfHz: 14000, lfoRate: 0.4, lfoDepth: 0,
+          bits: 16, downsample: 1,
+        },
+      },
+      {
+        id: 'nightcore',
+        name: 'Nightcore / Sped Up',
+        values: {
+          lowDb: 0, midDb: 1.0, highDb: 3.0, pitchSt: 3.5, // ~1.22x
+          revMix: 12, revDecay: 1.0, haasMs: 0, driveDb: 0,
+          lpfHz: 20000, lfoRate: 0.4, lfoDepth: 0,
+          bits: 16, downsample: 1,
+        },
+      },
+      {
+        id: 'lofi',
+        name: 'Lo-Fi Radio',
+        values: {
+          lowDb: -4, midDb: 3, highDb: -6, pitchSt: 0,
+          revMix: 15, revDecay: 1.2, haasMs: 0, driveDb: 4,
+          lpfHz: 2600, lfoRate: 0.4, lfoDepth: 0,
+          bits: 9, downsample: 3,
+        },
+      },
+      {
+        id: 'underwater',
+        name: 'Underwater / LFO',
+        values: {
+          lowDb: 1.5, midDb: -1, highDb: -4, pitchSt: 0,
+          revMix: 55, revDecay: 3.2, haasMs: 8, driveDb: 0,
+          lpfHz: 1100, lfoRate: 0.35, lfoDepth: 65,
+          bits: 16, downsample: 1,
+        },
+      },
+      {
+        id: 'warp',
+        name: 'Extreme Warp',
+        values: {
+          lowDb: 2, midDb: -1.5, highDb: -2, pitchSt: -5.5, // ~0.72x
+          revMix: 50, revDecay: 3.0, haasMs: 16, driveDb: 7,
+          lpfHz: 3800, lfoRate: 0.8, lfoDepth: 55,
+          bits: 6, downsample: 6,
+        },
+      },
+    ];
+
+    const state = {
+      params: {},
+      audioCtx: null,
+      audioBuffer: null,
+      sourceNode: null,
+      isPlaying: false,
+      isBypassed: false,
+      isSeeking: false,
+      startTime: 0,      // audioCtx.currentTime cuando empezó la reproducción
+      pauseOffset: 0,    // segundos acumulados dentro de la pista
+      fileName: 'cancion',
+      nodes: null,
+      rafId: null,
+    };
+
+    // Inicializar valores por defecto
+    PARAM_DEFS.forEach(p => { state.params[p.id] = p.def; });
+
+    // =========================================================================
+    // UTILIDADES UI
+    // =========================================================================
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg, isError = false) {
+      const toast = $('toast');
+      toast.textContent = msg;
+      toast.className = `pointer-events-none fixed bottom-5 right-5 max-w-sm px-4 py-3 rounded-xl border text-sm shadow-2xl transition-opacity duration-200 z-50 ${
+        isError
+          ? 'bg-red-950/90 border-red-500/50 text-red-100'
+          : 'bg-[#1f2228] border-studio-border text-white'
+      }`;
+      toast.style.opacity = '1';
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 3200);
+    }
+
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) return '00:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function buildSliders() {
+      PARAM_DEFS.forEach(p => {
+        const container = $(p.group);
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-3';
+
+        const lbl = document.createElement('label');
+        lbl.className = 'text-xs text-gray-300 w-32 shrink-0';
+        lbl.textContent = p.label;
+        lbl.htmlFor = `slider_${p.id}`;
+
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.id = `slider_${p.id}`;
+        slider.min = p.min;
+        slider.max = p.max;
+        slider.step = p.step;
+        slider.value = p.def;
+
+        const valSpan = document.createElement('span');
+        valSpan.id = `val_${p.id}`;
+        valSpan.className = 'text-xs font-mono text-studio-muted w-16 text-right shrink-0';
+        valSpan.textContent = formatParamValue(p.def, p);
+
+        slider.addEventListener('input', () => {
+          const v = parseFloat(slider.value);
+          state.params[p.id] = v;
+          valSpan.textContent = formatParamValue(v, p);
+          applyRealtimeParam(p.id, v);
+        });
+
+        row.appendChild(lbl);
+        row.appendChild(slider);
+        row.appendChild(valSpan);
+        container.appendChild(row);
+      });
+    }
+
+    function formatParamValue(v, p) {
+      if (p.step >= 1) return `${Math.round(v)}${p.unit}`;
+      return `${Number(v).toFixed(p.step < 0.1 ? 2 : 1)}${p.unit}`;
+    }
+
+    function buildPresets() {
+      const container = $('presetsContainer');
+      PRESETS.forEach(preset => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = `preset_${preset.id}`;
+        btn.textContent = preset.name;
+        btn.className = 'px-3 py-2 rounded-xl text-xs font-medium bg-[#2c2f36] hover:bg-[#383c45] border border-studio-border text-gray-200 transition active:scale-[0.98] truncate';
+        btn.addEventListener('click', () => applyPreset(preset));
+        container.appendChild(btn);
+      });
+      setActivePresetButton('reset');
+    }
+
+    function setActivePresetButton(presetId) {
+      PRESETS.forEach(p => {
+        const btn = $(`preset_${p.id}`);
+        if (!btn) return;
+        if (p.id === presetId) {
+          btn.className = 'px-3 py-2 rounded-xl text-xs font-semibold bg-blue-600/20 border border-blue-500/60 text-blue-300 transition active:scale-[0.98] truncate';
+        } else {
+          btn.className = 'px-3 py-2 rounded-xl text-xs font-medium bg-[#2c2f36] hover:bg-[#383c45] border border-studio-border text-gray-200 transition active:scale-[0.98] truncate';
+        }
+      });
+    }
+
+    function applyPreset(preset) {
+      PARAM_DEFS.forEach(p => {
+        const val = preset.values[p.id] !== undefined ? preset.values[p.id] : p.def;
+        state.params[p.id] = val;
+        const slider = $(`slider_${p.id}`);
+        const valSpan = $(`val_${p.id}`);
+        if (slider) slider.value = val;
+        if (valSpan) valSpan.textContent = formatParamValue(val, p);
+        applyRealtimeParam(p.id, val);
+      });
+      setActivePresetButton(preset.id);
+      $('activePresetLabel').textContent = `Activo: ${preset.name}`;
+      showToast(`Preset aplicado: ${preset.name}`);
+    }
+
+    // =========================================================================
+    // DSP HELPERS (Curva Drive, Impulse Response de Reverb, Bitcrush)
+    // =========================================================================
+    function makeDriveCurve(driveDb) {
+      const samples = 2048;
+      const curve = new Float32Array(samples);
+      if (driveDb <= 0.05) {
+        for (let i = 0; i < samples; i++) {
+          curve[i] = (i * 2) / samples - 1;
+        }
+        return curve;
+      }
+      const gain = Math.pow(10, driveDb / 20);
+      const norm = Math.tanh(gain) || 1;
+      for (let i = 0; i < samples; i++) {
+        const x = (i * 2) / samples - 1;
+        curve[i] = Math.tanh(x * gain) / norm;
+      }
+      return curve;
+    }
+
+    function createReverbImpulse(ctx, decaySec) {
+      const sr = ctx.sampleRate;
+      const length = Math.max(1, Math.floor(sr * decaySec));
+      const impulse = ctx.createBuffer(2, length, sr);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < length; i++) {
+          const t = i / length;
+          const env = Math.exp(-5.0 * t);
+          data[i] = (Math.random() * 2 - 1) * env;
+        }
+      }
+      return impulse;
+    }
+
+    function createBitcrushNode(ctx, getParams) {
+      // Fallback universal compatible con todos los navegadores y GitHub Pages sin archivos externos
+      const node = ctx.createScriptProcessor(2048, 2, 2);
+      let phasor = 0;
+      let lastL = 0;
+      let lastR = 0;
+
+      node.onaudioprocess = (e) => {
+        const p = getParams();
+        const bits = p.bits;
+        const ds = Math.max(1, Math.round(p.downsample));
+        const inL = e.inputBuffer.getChannelData(0);
+        const inR = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : inL;
+        const outL = e.outputBuffer.getChannelData(0);
+        const outR = e.outputBuffer.getChannelData(1);
+
+        if (bits >= 16 && ds <= 1) {
+          outL.set(inL);
+          outR.set(inR);
+          return;
+        }
+
+        const step = Math.pow(0.5, bits);
+        for (let i = 0; i < inL.length; i++) {
+          phasor += 1;
+          if (phasor >= ds) {
+            phasor = 0;
+            lastL = bits < 16 ? Math.round(inL[i] / step) * step : inL[i];
+            lastR = bits < 16 ? Math.round(inR[i] / step) * step : inR[i];
+          }
+          outL[i] = lastL;
+          outR[i] = lastR;
+        }
+      };
+      return node;
+    }
+
+    // =========================================================================
+    // GRAFO DE AUDIO EN TIEMPO REAL
+    // =========================================================================
+    function ensureAudioContext() {
+      if (!state.audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new AudioCtx();
+      }
+      if (state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume();
+      }
+      return state.audioCtx;
+    }
+
+    function buildAudioGraph(ctx, getParams) {
+      const input = ctx.createGain();
+      const dryBypass = ctx.createGain();
+      const wetPath = ctx.createGain();
+
+      // 3-Band EQ
+      const eqLow = ctx.createBiquadFilter();
+      eqLow.type = 'peaking';
+      eqLow.frequency.value = 120;
+      eqLow.Q.value = 0.9;
+
+      const eqMid = ctx.createBiquadFilter();
+      eqMid.type = 'peaking';
+      eqMid.frequency.value = 1000;
+      eqMid.Q.value = 1.0;
+
+      const eqHigh = ctx.createBiquadFilter();
+      eqHigh.type = 'peaking';
+      eqHigh.frequency.value = 7500;
+      eqHigh.Q.value = 0.9;
+
+      // LFO Low-Pass Filter
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.Q.value = 1.2;
+
+      const lfoOsc = ctx.createOscillator();
+      lfoOsc.type = 'sine';
+      const lfoGain = ctx.createGain();
+      lfoOsc.connect(lfoGain);
+      lfoGain.connect(lpf.frequency);
+      lfoOsc.start();
+
+      // Bitcrush / Lo-Fi
+      const bitcrush = createBitcrushNode(ctx, getParams);
+
+      // Drive / Saturation
+      const drive = ctx.createWaveShaper();
+      drive.oversample = '2x';
+
+      // Haas Stereo Delay (Left / Right)
+      const splitter = ctx.createChannelSplitter(2);
+      const delayL = ctx.createDelay(0.1);
+      const delayR = ctx.createDelay(0.1);
+      const merger = ctx.createChannelMerger(2);
+
+      // Reverb (Dry/Wet)
+      const convolver = ctx.createConvolver();
+      const revDry = ctx.createGain();
+      const revWet = ctx.createGain();
+
+      // Output + Limiter suave + Analyser
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -1;
+      compressor.knee.value = 6;
+      compressor.ratio.value = 12;
+
+      const masterOut = ctx.createGain();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+
+      // Conexiones Bypass (Original)
+      input.connect(dryBypass);
+      dryBypass.connect(masterOut);
+
+      // Conexiones FX Chain
+      input.connect(eqLow);
+      eqLow.connect(eqMid);
+      eqMid.connect(eqHigh);
+      eqHigh.connect(lpf);
+      lpf.connect(bitcrush);
+      bitcrush.connect(drive);
+      drive.connect(splitter);
+      splitter.connect(delayL, 0);
+      splitter.connect(delayR, 1);
+      delayL.connect(merger, 0, 0);
+      delayR.connect(merger, 0, 1);
+
+      // Reverb paralela
+      merger.connect(revDry);
+      merger.connect(convolver);
+      convolver.connect(revWet);
+      revDry.connect(wetPath);
+      revWet.connect(wetPath);
+      wetPath.connect(compressor);
+      compressor.connect(masterOut);
+
+      masterOut.connect(analyser);
+      analyser.connect(ctx.destination);
+
+      const nodes = {
+        input, dryBypass, wetPath,
+        eqLow, eqMid, eqHigh,
+        lpf, lfoOsc, lfoGain,
+        bitcrush, drive,
+        delayL, delayR,
+        convolver, revDry, revWet,
+        analyser, masterOut,
+      };
+
+      // Aplicar parámetros iniciales
+      const p = getParams();
+      eqLow.gain.value = p.lowDb;
+      eqMid.gain.value = p.midDb;
+      eqHigh.gain.value = p.highDb;
+      lpf.frequency.value = p.lpfHz;
+      lfoOsc.frequency.value = p.lfoRate;
+      lfoGain.gain.value = p.lpfHz * 0.6 * (p.lfoDepth / 100);
+      drive.curve = p.driveDb > 0.05 ? makeDriveCurve(p.driveDb) : null;
+
+      const haasSec = Math.abs(p.haasMs) / 1000;
+      delayL.delayTime.value = p.haasMs < 0 ? haasSec : 0;
+      delayR.delayTime.value = p.haasMs > 0 ? haasSec : 0;
+
+      convolver.buffer = createReverbImpulse(ctx, p.revDecay);
+      const mix = p.revMix / 100;
+      revDry.gain.value = 1 - mix;
+      revWet.gain.value = mix;
+
+      dryBypass.gain.value = state.isBypassed ? 1 : 0;
+      wetPath.gain.value = state.isBypassed ? 0 : 1;
+
+      return nodes;
+    }
+
+    function applyRealtimeParam(id, value) {
+      if (id === 'pitchSt' && state.sourceNode) {
+        // Actualizar pauseOffset antes de cambiar el playbackRate para no desfasar el tiempo
+        if (state.isPlaying && state.audioCtx) {
+          const elapsed = state.audioCtx.currentTime - state.startTime;
+          state.pauseOffset += elapsed * state.sourceNode.playbackRate.value;
+          state.startTime = state.audioCtx.currentTime;
+        }
+        const rate = state.isBypassed ? 1 : Math.pow(2, value / 12);
+        state.sourceNode.playbackRate.setTargetAtTime(rate, state.audioCtx.currentTime, 0.02);
+        return;
+      }
+
+      if (!state.nodes || !state.audioCtx) return;
+      const t = state.audioCtx.currentTime;
+      const n = state.nodes;
+      const p = state.params;
+
+      switch (id) {
+        case 'lowDb': n.eqLow.gain.setTargetAtTime(value, t, 0.02); break;
+        case 'midDb': n.eqMid.gain.setTargetAtTime(value, t, 0.02); break;
+        case 'highDb': n.eqHigh.gain.setTargetAtTime(value, t, 0.02); break;
+        case 'lpfHz':
+          n.lpf.frequency.setTargetAtTime(value, t, 0.02);
+          n.lfoGain.gain.setTargetAtTime(value * 0.6 * (p.lfoDepth / 100), t, 0.02);
+          break;
+        case 'lfoRate': n.lfoOsc.frequency.setTargetAtTime(value, t, 0.02); break;
+        case 'lfoDepth':
+          n.lfoGain.gain.setTargetAtTime(p.lpfHz * 0.6 * (value / 100), t, 0.02);
+          break;
+        case 'driveDb': n.drive.curve = value > 0.05 ? makeDriveCurve(value) : null; break;
+        case 'haasMs': {
+          const sec = Math.abs(value) / 1000;
+          n.delayL.delayTime.setTargetAtTime(value < 0 ? sec : 0, t, 0.02);
+          n.delayR.delayTime.setTargetAtTime(value > 0 ? sec : 0, t, 0.02);
+          break;
+        }
+        case 'revMix': {
+          const mix = value / 100;
+          n.revDry.gain.setTargetAtTime(1 - mix, t, 0.02);
+          n.revWet.gain.setTargetAtTime(mix, t, 0.02);
+          break;
+        }
+        case 'revDecay': {
+          clearTimeout(applyRealtimeParam._revTimer);
+          applyRealtimeParam._revTimer = setTimeout(() => {
+            if (state.nodes && state.audioCtx) {
+              state.nodes.convolver.buffer = createReverbImpulse(state.audioCtx, value);
+            }
+          }, 120);
+          break;
+        }
+      }
+    }
+
+    // =========================================================================
+    // TRANSPORTE: CARGAR, PLAY, PAUSE, STOP, SEEK, BYPASS
+    // =========================================================================
+    async function loadAudioFile(file) {
+      if (!file) return;
+      try {
+        $('statusBadge').textContent = 'Cargando...';
+        const ctx = ensureAudioContext();
+        const arrayBuf = await file.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arrayBuf);
+
+        stopPlayback();
+        state.audioBuffer = decoded;
+        state.fileName = file.name.replace(/\.[^/.]+$/, '');
+        state.pauseOffset = 0;
+
+        $('fileName').textContent = file.name;
+        $('fileMeta').textContent = `${formatTime(decoded.duration)} • ${decoded.sampleRate} Hz • ${decoded.numberOfChannels} ch`;
+        $('totalTime').textContent = formatTime(decoded.duration);
+        $('currentTime').textContent = '00:00';
+        $('seekSlider').value = 0;
+        $('statusBadge').textContent = 'Listo';
+
+        ['seekSlider', 'playPauseBtn', 'stopBtn', 'bypassBtn', 'exportBtn'].forEach(id => {
+          $(id).disabled = false;
+        });
+
+        showToast('Canción cargada y lista para reproducir.');
+      } catch (err) {
+        console.error(err);
+        $('statusBadge').textContent = 'Error';
+        showToast('No se pudo decodificar el archivo de audio.', true);
+      }
+    }
+
+    function startPlayback() {
+      if (!state.audioBuffer) return;
+      const ctx = ensureAudioContext();
+      if (!state.nodes) {
+        state.nodes = buildAudioGraph(ctx, () => state.params);
+      }
+
+      if (state.sourceNode) {
+        try { state.sourceNode.stop(); state.sourceNode.disconnect(); } catch (_) {}
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = state.audioBuffer;
+      const rate = state.isBypassed ? 1.0 : Math.pow(2, state.params.pitchSt / 12);
+      src.playbackRate.value = rate;
+      src.connect(state.nodes.input);
+
+      const offset = Math.max(0, Math.min(state.pauseOffset, state.audioBuffer.duration - 0.01));
+      src.start(0, offset);
+
+      src.onended = () => {
+        if (state.sourceNode === src && state.isPlaying) {
+          stopPlayback();
+        }
+      };
+
+      state.sourceNode = src;
+      state.startTime = ctx.currentTime;
+      state.isPlaying = true;
+
+      $('playIcon').textContent = '⏸';
+      $('playLabel').textContent = 'Pause';
+      $('statusBadge').textContent = 'Reproduciendo';
+      startVisualizerLoop();
+    }
+
+    function pausePlayback() {
+      if (!state.isPlaying || !state.sourceNode) return;
+      const elapsed = state.audioCtx.currentTime - state.startTime;
+      state.pauseOffset += elapsed * state.sourceNode.playbackRate.value;
+      try { state.sourceNode.stop(); state.sourceNode.disconnect(); } catch (_) {}
+      state.sourceNode = null;
+      state.isPlaying = false;
+
+      $('playIcon').textContent = '▶';
+      $('playLabel').textContent = 'Play';
+      $('statusBadge').textContent = 'Pausado';
+    }
+
+    function stopPlayback() {
+      if (state.sourceNode) {
+        try { state.sourceNode.stop(); state.sourceNode.disconnect(); } catch (_) {}
+        state.sourceNode = null;
+      }
+      state.isPlaying = false;
+      state.pauseOffset = 0;
+
+      $('playIcon').textContent = '▶';
+      $('playLabel').textContent = 'Play';
+      $('seekSlider').value = 0;
+      $('currentTime').textContent = '00:00';
+      if (state.audioBuffer) $('statusBadge').textContent = 'Listo';
+    }
+
+    function toggleBypass() {
+      state.isBypassed = !state.isBypassed;
+      const btn = $('bypassBtn');
+      const badge = $('bypassIndicator');
+
+      if (state.isBypassed) {
+        btn.textContent = 'A/B: Original';
+        btn.classList.add('border-amber-500/60', 'text-amber-300');
+        badge.classList.remove('hidden');
+      } else {
+        btn.textContent = 'A/B: Procesado';
+        btn.classList.remove('border-amber-500/60', 'text-amber-300');
+        badge.classList.add('hidden');
+      }
+
+      if (state.nodes && state.audioCtx) {
+        const t = state.audioCtx.currentTime;
+        state.nodes.dryBypass.gain.setTargetAtTime(state.isBypassed ? 1 : 0, t, 0.015);
+        state.nodes.wetPath.gain.setTargetAtTime(state.isBypassed ? 0 : 1, t, 0.015);
+      }
+
+      if (state.sourceNode && state.audioCtx) {
+        if (state.isPlaying) {
+          const elapsed = state.audioCtx.currentTime - state.startTime;
+          state.pauseOffset += elapsed * state.sourceNode.playbackRate.value;
+          state.startTime = state.audioCtx.currentTime;
+        }
+        const rate = state.isBypassed ? 1.0 : Math.pow(2, state.params.pitchSt / 12);
+        state.sourceNode.playbackRate.setTargetAtTime(rate, state.audioCtx.currentTime, 0.02);
+      }
+    }
+
+    // =========================================================================
+    // VISUALIZADOR EN TIEMPO REAL
+    // =========================================================================
+    const canvas = $('visualizer');
+    const cCtx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.floor(rect.width * window.devicePixelRatio));
+      canvas.height = Math.max(1, Math.floor(rect.height * window.devicePixelRatio));
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function startVisualizerLoop() {
+      if (state.rafId) cancelAnimationFrame(state.rafId);
+      const draw = () => {
+        state.rafId = requestAnimationFrame(draw);
+
+        // Actualizar progreso
+        if (state.isPlaying && state.audioBuffer && state.sourceNode && !state.isSeeking) {
+          const elapsed = state.audioCtx.currentTime - state.startTime;
+          const pos = Math.min(
+            state.audioBuffer.duration,
+            state.pauseOffset + elapsed * state.sourceNode.playbackRate.value
+          );
+          $('currentTime').textContent = formatTime(pos);
+          $('seekSlider').value = Math.round((pos / state.audioBuffer.duration) * 1000);
+        }
+
+        const w = canvas.width;
+        const h = canvas.height;
+        cCtx.clearRect(0, 0, w, h);
+
+        if (!state.nodes) return;
+        const analyser = state.nodes.analyser;
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        analyser.getByteFrequencyData(data);
+
+        const barCount = Math.min(64, data.length);
+        const barW = w / barCount;
+        for (let i = 0; i < barCount; i++) {
+          const val = data[i] / 255;
+          const barH = Math.max(2, val * h * 0.88);
+          const x = i * barW;
+          const y = h - barH;
+          cCtx.fillStyle = state.isBypassed ? '#f59e0b' : '#3b82f6';
+          cCtx.globalAlpha = 0.35 + val * 0.65;
+          cCtx.fillRect(x + 2, y, Math.max(2, barW - 4), barH);
+        }
+        cCtx.globalAlpha = 1;
+      };
+      draw();
+    }
+
+    // =========================================================================
+    // EXPORTAR A MP3 (OfflineAudioContext)
+    // =========================================================================
+    // Convierte el audio a MP3 sin pasar de 20 MB
+    async function audioBufferToMp3(buffer) {
+      const MAX_BYTES = 19 * 1000 * 1000; // margen bajo el límite de 20 MB
+      const maxKbps = (MAX_BYTES * 8) / buffer.duration / 1000;
+      const kbps = [192, 160, 128, 112, 96, 80, 64].find(k => k <= maxKbps);
+      if (!kbps) throw new Error('La canción es demasiado larga para 20 MB.');
+
+      const toInt16 = (data) => {
+        const out = new Int16Array(data.length);
+        for (let i = 0; i < data.length; i++) {
+          const x = Math.max(-1, Math.min(1, data[i]));
+          out[i] = x < 0 ? x * 0x8000 : x * 0x7fff;
+        }
+        return out;
+      };
+      const left = toInt16(buffer.getChannelData(0));
+      const right = toInt16(buffer.getChannelData(1));
+
+      const encoder = new lamejs.Mp3Encoder(2, buffer.sampleRate, kbps);
+      const chunks = [];
+      const BLOCK = 1152;
+      for (let i = 0; i < left.length; i += BLOCK) {
+        const mp3 = encoder.encodeBuffer(left.subarray(i, i + BLOCK), right.subarray(i, i + BLOCK));
+        if (mp3.length) chunks.push(mp3);
+        // Pausa breve cada cierto tiempo para no congelar la página
+        if (i % (BLOCK * 500) === 0) await new Promise(r => setTimeout(r, 0));
+      }
+      const end = encoder.flush();
+      if (end.length) chunks.push(end);
+      return new Blob(chunks, { type: 'audio/mpeg' });
+    }
+
+    async function exportMp3() {
+      if (!state.audioBuffer) return;
+      const btn = $('exportBtn');
+      btn.disabled = true;
+      btn.textContent = 'Creando MP3...';
+      $('statusBadge').textContent = 'Exportando...';
+
+      try {
+        const p = state.params;
+        const rate = Math.pow(2, p.pitchSt / 12);
+        const tail = p.revMix > 0 ? p.revDecay : 0;
+        const outDuration = state.audioBuffer.duration / rate + tail + 0.03;
+        const outLength = Math.max(1, Math.ceil(outDuration * 44100));
+
+        const offline = new OfflineAudioContext(2, outLength, 44100);
+        const src = offline.createBufferSource();
+        src.buffer = state.audioBuffer;
+        src.playbackRate.value = rate;
+
+        // EQ
+        const eqLow = offline.createBiquadFilter();
+        eqLow.type = 'peaking'; eqLow.frequency.value = 120; eqLow.Q.value = 0.9; eqLow.gain.value = p.lowDb;
+        const eqMid = offline.createBiquadFilter();
+        eqMid.type = 'peaking'; eqMid.frequency.value = 1000; eqMid.Q.value = 1.0; eqMid.gain.value = p.midDb;
+        const eqHigh = offline.createBiquadFilter();
+        eqHigh.type = 'peaking'; eqHigh.frequency.value = 7500; eqHigh.Q.value = 0.9; eqHigh.gain.value = p.highDb;
+
+        // LFO Low-Pass
+        const lpf = offline.createBiquadFilter();
+        lpf.type = 'lowpass'; lpf.frequency.value = p.lpfHz; lpf.Q.value = 1.2;
+        const lfoOsc = offline.createOscillator();
+        lfoOsc.type = 'sine'; lfoOsc.frequency.value = p.lfoRate;
+        const lfoGain = offline.createGain();
+        lfoGain.gain.value = p.lpfHz * 0.6 * (p.lfoDepth / 100);
+        lfoOsc.connect(lfoGain);
+        lfoGain.connect(lpf.frequency);
+        lfoOsc.start(0);
+
+        // Pasada 1: EQ + Low-Pass (el destino estéreo convierte mono a estéreo)
+        src.connect(eqLow);
+        eqLow.connect(eqMid);
+        eqMid.connect(eqHigh);
+        eqHigh.connect(lpf);
+        lpf.connect(offline.destination);
+        src.start(0);
+        const pre = await offline.startRendering();
+
+        // Bitcrush en el mismo punto de la cadena que en vivo
+        if (p.bits < 16 || p.downsample > 1) {
+          const ds = Math.max(1, Math.round(p.downsample));
+          const step = Math.pow(0.5, p.bits);
+          for (let ch = 0; ch < pre.numberOfChannels; ch++) {
+            const d = pre.getChannelData(ch);
+            let held = 0;
+            for (let i = 0; i < d.length; i++) {
+              if (i % ds === 0) {
+                held = p.bits < 16 ? Math.round(d[i] / step) * step : d[i];
+              }
+              d[i] = held;
+            }
+          }
+        }
+
+        // Pasada 2: Drive, Haas, Reverb y compresor
+        const offline2 = new OfflineAudioContext(2, outLength, pre.sampleRate);
+        const src2 = offline2.createBufferSource();
+        src2.buffer = pre;
+
+        // Drive
+        const drive = offline2.createWaveShaper();
+        drive.curve = p.driveDb > 0.05 ? makeDriveCurve(p.driveDb) : null;
+        drive.oversample = '2x';
+
+        // Haas Stereo
+        const splitter = offline2.createChannelSplitter(2);
+        const delayL = offline2.createDelay(0.1);
+        const delayR = offline2.createDelay(0.1);
+        const haasSec = Math.abs(p.haasMs) / 1000;
+        delayL.delayTime.value = p.haasMs < 0 ? haasSec : 0;
+        delayR.delayTime.value = p.haasMs > 0 ? haasSec : 0;
+        const merger = offline2.createChannelMerger(2);
+
+        // Reverb
+        const convolver = offline2.createConvolver();
+        convolver.buffer = createReverbImpulse(offline2, p.revDecay);
+        const revDry = offline2.createGain();
+        const revWet = offline2.createGain();
+        const mix = p.revMix / 100;
+        revDry.gain.value = 1 - mix;
+        revWet.gain.value = mix;
+
+        const comp = offline2.createDynamicsCompressor();
+        comp.threshold.value = -1; comp.knee.value = 6; comp.ratio.value = 12;
+
+        src2.connect(drive);
+        drive.connect(splitter);
+        splitter.connect(delayL, 0);
+        splitter.connect(delayR, 1);
+        delayL.connect(merger, 0, 0);
+        delayR.connect(merger, 0, 1);
+        merger.connect(revDry);
+        merger.connect(convolver);
+        convolver.connect(revWet);
+        revDry.connect(comp);
+        revWet.connect(comp);
+        comp.connect(offline2.destination);
+
+        src2.start(0);
+        const rendered = await offline2.startRendering();
+
+        const mp3Blob = await audioBufferToMp3(rendered);
+        const url = URL.createObjectURL(mp3Blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${state.fileName}_FX.mp3`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        $('statusBadge').textContent = 'Exportado';
+        showToast(`MP3 exportado (${(mp3Blob.size / 1e6).toFixed(1)} MB).`);
+      } catch (err) {
+        console.error(err);
+        $('statusBadge').textContent = 'Error';
+        showToast(err.message || 'Ocurrió un error al exportar.', true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Exportar canción completa (MP3)';
+      }
+    }
+
+    // =========================================================================
+    // EVENTOS DOM
+    // =========================================================================
+    buildSliders();
+    buildPresets();
+
+    $('uploadBtn').addEventListener('click', () => $('fileInput').click());
+    $('fileInput').addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) loadAudioFile(e.target.files[0]);
+    });
+
+    const dropZone = $('dropZone');
+    ['dragenter', 'dragover'].forEach(ev => {
+      dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.add('drop-active'); });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+      dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.remove('drop-active'); });
+    });
+    dropZone.addEventListener('drop', (e) => {
+      const f = e.dataTransfer?.files?.[0];
+      if (f) loadAudioFile(f);
+    });
+
+    $('playPauseBtn').addEventListener('click', () => {
+      if (state.isPlaying) pausePlayback();
+      else startPlayback();
+    });
+    $('stopBtn').addEventListener('click', stopPlayback);
+    $('bypassBtn').addEventListener('click', toggleBypass);
+    $('exportBtn').addEventListener('click', exportMp3);
+
+    $('seekSlider').addEventListener('input', (e) => {
+      state.isSeeking = true;
+      if (state.audioBuffer) {
+        const target = (parseFloat(e.target.value) / 1000) * state.audioBuffer.duration;
+        $('currentTime').textContent = formatTime(target);
+      }
+    });
+    $('seekSlider').addEventListener('change', (e) => {
+      if (state.audioBuffer) {
+        state.pauseOffset = (parseFloat(e.target.value) / 1000) * state.audioBuffer.duration;
+        if (state.isPlaying) startPlayback();
+      }
+      state.isSeeking = false;
+    });
+
+    $('resetBtn').addEventListener('click', () => {
+      PARAM_DEFS.forEach(p => {
+        state.params[p.id] = p.def;
+        const slider = $(`slider_${p.id}`);
+        const valSpan = $(`val_${p.id}`);
+        if (slider) slider.value = p.def;
+        if (valSpan) valSpan.textContent = formatParamValue(p.def, p);
+        applyRealtimeParam(p.id, p.def);
+      });
+      setActivePresetButton('reset');
+      $('activePresetLabel').textContent = 'Activo: Reset / Original';
+      showToast('Todos los efectos fueron reseteados.');
+    });
+  </script>
+</body>
+</html>
